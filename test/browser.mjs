@@ -32,9 +32,12 @@ try {
     {id:'FallbacksChain',name:'FallbacksChain',models:[m('Auto','Auto: MiniMax-M3[all-day]')]}
    ]}
    window.listeners=new Set();window.selections=[]
+   window.eventListeners=new Set();window.eventSnapshot={entries:[],change:{kind:'replace',entries:[]}}
+   const eventSource={subscribe:fn=>(eventListeners.add(fn),()=>eventListeners.delete(fn)),getSnapshot:()=>eventSnapshot}
+   window.appendEvents=events=>{const entries=events.map(event=>({type:'event',event}));eventSnapshot={entries:[...eventSnapshot.entries,...entries],change:{kind:'append',entries}};eventListeners.forEach(fn=>fn())}
    const directory={subscribe:fn=>(listeners.add(fn),()=>listeners.delete(fn)),getSnapshot:()=>snapshot}
    grid.apply({slots:{inject:()=>{}},get:()=>null})
-   ReactDOM.createRoot(document.getElementById('root')).render(React.createElement(grid.__test__.ModelSeat,{directory,available:true,readCost:async()=>cost,
+   ReactDOM.createRoot(document.getElementById('root')).render(React.createElement(grid.__test__.ModelSeat,{directory,eventSource,available:true,readCost:async()=>cost,
     select:async s=>{if(window.failNext){window.failNext=false;return {ok:false,error:{message:"Cannot switch: context compaction failed: compaction still above threshold after 2 attempts"}}}selections.push(s);window.snapshot={...snapshot,current:s};listeners.forEach(fn=>fn());return {ok:true}}}))
  })
  const open=async()=>{await page.locator('.dmg-trigger').click();if(await page.getByRole('button',{name:'启用额度联动',exact:true}).count())await page.getByRole('button',{name:'启用额度联动',exact:true}).click();await page.getByText('按剩余额度排序 · 耗尽自动收起',{exact:true}).waitFor()}
@@ -93,6 +96,27 @@ try {
  assert.equal(await page.locator('[data-route="minimax-cn/MiniMax-M3"]').count(),0)
  await page.getByRole('button',{name:'恢复重试',exact:true}).click()
  assert.equal(await page.locator('[data-route="minimax-cn/MiniMax-M3"]').count(),1)
+ await page.evaluate(()=>{
+   snapshot={...snapshot,groups:[...snapshot.groups,{id:'openai',name:'OpenAI API',models:[{id:'gpt-test-a',name:'GPT A'},{id:'gpt-test-b',name:'GPT B'}]}]};listeners.forEach(fn=>fn())
+ })
+ await page.locator('[data-route="openai/gpt-test-a"]').waitFor()
+ await page.evaluate(()=>appendEvents([
+   {type:'request/header',time:Date.now()-20,data:{header:{config:{provider:'openai',model:'gpt-test-a'}}}},
+   {type:'turn/end',time:Date.now()-10,data:{reason:{kind:'error',error:{message:'You have no credits remaining. Add credits to continue using the API.'}}}}
+ ]))
+ await page.getByText('API 余额不足 · 1 个通道已收起（当前模型保留）',{exact:true}).waitFor()
+ assert.equal(await page.locator('[data-route^="openai/"]').count(),0)
+ assert.equal(await page.locator('[data-route="minimax-cn/MiniMax-M3"]').count(),1)
+ await page.getByTitle('关闭 (Esc)',{exact:true}).click();await open()
+ assert.equal(await page.locator('[data-route^="openai/"]').count(),0)
+ await page.evaluate(()=>{snapshot={...snapshot,current:{provider:'openai',model:'gpt-test-a'}};listeners.forEach(fn=>fn())})
+ const retained=page.locator('[data-route="openai/gpt-test-a"]')
+ await retained.waitFor()
+ assert.equal(await retained.getAttribute('data-unavailable'),'1')
+ assert.equal(await page.locator('[data-route="openai/gpt-test-b"]').count(),0)
+ await page.evaluate(()=>{snapshot={...snapshot,current:{provider:'deepseek-official',model:'deepseek-v4-pro'}};listeners.forEach(fn=>fn())})
+ await page.getByRole('button',{name:'充值后恢复',exact:true}).click()
+ assert.equal(await page.locator('[data-route^="openai/"]').count(),2)
  assert.deepEqual(errors,[])
  console.log('PASS: real React render, quota ordering, exhausted fold, native badge, two selection payloads, recovery sort, light/dark/mobile, no page errors')
 } finally {await browser.close()}
