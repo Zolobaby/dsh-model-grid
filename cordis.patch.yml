@@ -1,0 +1,7 @@
+# dsh-model-grid — bundle patch layer
+#
+# 只声明 host 侧 loader 条目；网格面板全部在浏览器半侧（lib/client.js）完成，
+# 由 package.json 的 dsh.client.platform + exports["./client"] 自动发现并加载。
+- insert:
+    - id: model-grid
+      name: 'dsh-model-grid'
